@@ -1,0 +1,417 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Default deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // -------------------------------------------------------------------------
+    // Core Identity & Validation Primitives
+    // -------------------------------------------------------------------------
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isOwner(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    function isAdmin() {
+      return isVerified() && (
+        request.auth.token.email == 'gamer.lkg.2.0@gmail.com' ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function hasUserDoc() {
+      return isSignedIn() && exists(/databases/$(database)/documents/users/$(request.auth.uid));
+    }
+
+    function userDoc() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
+    }
+
+    function isActiveUser() {
+      return hasUserDoc() && userDoc().active == true;
+    }
+
+    function isStaff() {
+      return isVerified() && isActiveUser() && userDoc().role == 'staff';
+    }
+
+    function isClassTeacherFor(classId) {
+      return isStaff() && userDoc().classTeacherOf == classId;
+    }
+
+    function isFamily() {
+      return isVerified() && isActiveUser() && userDoc().role == 'family';
+    }
+
+    function isDateString(d) {
+      return d is string && d.size() == 10 && d.matches('^\\d{4}-\\d{2}-\\d{2}$');
+    }
+
+    function isValidAdminDoc(data) {
+      return data.keys().hasAll(['uid', 'email', 'name', 'createdAt']) &&
+        data.keys().hasOnly(['uid', 'email', 'name', 'title', 'createdAt']) &&
+        isValidId(data.uid) &&
+        data.email is string && data.email.size() >= 5 && data.email.size() <= 160 &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 120 &&
+        (!('title' in data) || (data.title is string && data.title.size() <= 80)) &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidSettingsDoc(data) {
+      return data.keys().hasAll(['schoolName', 'session', 'schoolColor', 'showRank', 'updatedAt']) &&
+        data.schoolName is string && data.schoolName.size() >= 1 && data.schoolName.size() <= 120 &&
+        data.session is string && data.session.size() >= 4 && data.session.size() <= 16 &&
+        data.schoolColor is string && data.schoolColor.size() >= 4 && data.schoolColor.size() <= 9 &&
+        data.showRank is bool &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidUserAccount(data) {
+      return data.keys().hasAll(['uid', 'role', 'name', 'email', 'loginId', 'active', 'updatedAt']) &&
+        isValidId(data.uid) &&
+        data.role in ['admin', 'staff', 'family'] &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 120 &&
+        data.email is string && data.email.size() >= 5 && data.email.size() <= 160 &&
+        data.loginId is string && data.loginId.size() >= 3 && data.loginId.size() <= 64 &&
+        data.active is bool &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidMarkDoc(data) {
+      return data.keys().hasAll([
+        'markId', 'examId', 'classId', 'studentId', 'familyUid', 'subject',
+        'teacherUid', 'maxMarks', 'isAbsent', 'status', 'updatedAt'
+      ]) &&
+      isValidId(data.markId) &&
+      isValidId(data.examId) &&
+      isValidId(data.classId) &&
+      isValidId(data.studentId) &&
+      isValidId(data.familyUid) &&
+      data.subject is string && data.subject.size() >= 1 && data.subject.size() <= 64 &&
+      isValidId(data.teacherUid) &&
+      data.maxMarks is number && data.maxMarks > 0 && data.maxMarks <= 500 &&
+      data.isAbsent is bool &&
+      (data.score == null || (data.score is number && data.score >= 0 && data.score <= data.maxMarks)) &&
+      data.status in ['not_started', 'draft', 'submitted'] &&
+      data.updatedAt is timestamp;
+    }
+
+    function isValidThreadDoc(data) {
+      return data.keys().hasAll(['threadId', 'kind', 'teacherUid', 'subject', 'readOnly', 'participants', 'lastMessageAt']) &&
+        isValidId(data.threadId) &&
+        data.kind in ['family-teacher', 'staff-staff'] &&
+        isValidId(data.teacherUid) &&
+        data.subject is string && data.subject.size() >= 1 && data.subject.size() <= 140 &&
+        data.readOnly is bool &&
+        data.participants is list && data.participants.size() >= 2 && data.participants.size() <= 4 &&
+        data.lastMessageAt is timestamp;
+    }
+
+    function isValidMessageDoc(data) {
+      return data.keys().hasAll(['messageId', 'senderUid', 'senderName', 'senderRole', 'text', 'sentAt']) &&
+        isValidId(data.messageId) &&
+        isValidId(data.senderUid) &&
+        data.senderName is string && data.senderName.size() >= 1 && data.senderName.size() <= 120 &&
+        data.senderRole in ['admin', 'staff', 'family'] &&
+        data.text is string && data.text.size() >= 1 && data.text.size() <= 1000 &&
+        data.sentAt is timestamp;
+    }
+
+    // -------------------------------------------------------------------------
+    // /admins/{uid}
+    // -------------------------------------------------------------------------
+    match /admins/{uid} {
+      allow get: if isValidId(uid) && (isOwner(uid) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isAdmin() && isValidId(uid) && isValidAdminDoc(incoming()) && incoming().uid == uid && incoming().createdAt == request.time;
+      allow update: if isAdmin() && isValidId(uid) && isValidAdminDoc(incoming()) && incoming().uid == existing().uid;
+      allow delete: if isAdmin() && isValidId(uid);
+    }
+
+    // -------------------------------------------------------------------------
+    // /settings/{docId} — School config readable by signed-in users, Admin writes
+    // -------------------------------------------------------------------------
+    match /settings/{docId} {
+      allow get: if isValidId(docId) && isSignedIn();
+      allow list: if isSignedIn();
+      allow create, update: if isAdmin() && isValidId(docId) && isValidSettingsDoc(incoming()) && incoming().updatedAt == request.time;
+      allow delete: if false;
+    }
+
+    // -------------------------------------------------------------------------
+    // /users/{uid} — Strict Admin provisioning (deactivated users blocked elsewhere)
+    // -------------------------------------------------------------------------
+    match /users/{uid} {
+      allow get: if isValidId(uid) && (isOwner(uid) || isAdmin());
+      allow list: if isAdmin();
+      allow create, update: if isAdmin() && isValidId(uid) && isValidUserAccount(incoming()) && incoming().uid == uid && incoming().updatedAt == request.time;
+      allow delete: if false; // Deactivate instead of delete
+    }
+
+    // -------------------------------------------------------------------------
+    // /students/{studentId} — Families read ONLY their own child(ren)
+    // -------------------------------------------------------------------------
+    match /students/{studentId} {
+      allow get: if isValidId(studentId) && (
+        isAdmin() ||
+        isStaff() ||
+        (isFamily() && existing().familyUid == request.auth.uid)
+      );
+      allow list: if isSignedIn() && (
+        isAdmin() ||
+        isStaff() ||
+        (isFamily() && resource.data.familyUid == request.auth.uid)
+      );
+      allow create, update: if isAdmin() && isValidId(studentId) && incoming().studentId == studentId;
+      allow delete: if false;
+    }
+
+    // -------------------------------------------------------------------------
+    // /classes/{classId}, /timetable/{slotId}, /examSchemes/{schemeId}
+    // -------------------------------------------------------------------------
+    match /classes/{classId} {
+      allow get, list: if isSignedIn() && (isAdmin() || isStaff() || isFamily());
+      allow create, update: if isAdmin() && isValidId(classId);
+      allow delete: if false;
+    }
+
+    match /timetable/{slotId} {
+      allow get, list: if isSignedIn() && (isAdmin() || isStaff());
+      allow create, update, delete: if isAdmin() && isValidId(slotId);
+    }
+
+    match /examSchemes/{schemeId} {
+      allow get, list: if isSignedIn() && (isAdmin() || isStaff() || isFamily());
+      allow create, update: if isAdmin() && isValidId(schemeId);
+      allow delete: if false;
+    }
+
+    // -------------------------------------------------------------------------
+    // /attendance/{recordId} — One doc per student per date
+    // -------------------------------------------------------------------------
+    match /attendance/{recordId} {
+      allow get: if isValidId(recordId) && (
+        isAdmin() ||
+        isStaff() ||
+        (isFamily() && existing().familyUid == request.auth.uid)
+      );
+      allow list: if isSignedIn() && (
+        isAdmin() ||
+        isStaff() ||
+        (isFamily() && resource.data.familyUid == request.auth.uid)
+      );
+      allow create: if isValidId(recordId) && isDateString(incoming().date) &&
+        incoming().status in ['P', 'A', 'L'] &&
+        (isAdmin() || isClassTeacherFor(incoming().classId));
+      allow update: if isValidId(recordId) && (
+        isAdmin() ||
+        (isFamily() && existing().familyUid == request.auth.uid &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['parentReason', 'parentReasonAt', 'updatedAt']))
+      );
+      allow delete: if false;
+    }
+
+    // -------------------------------------------------------------------------
+    // /classSummaries/{summaryId} — Staff-only daily class summary
+    // -------------------------------------------------------------------------
+    match /classSummaries/{summaryId} {
+      allow get, list: if isSignedIn() && (isAdmin() || isStaff());
+      allow create, update: if isValidId(summaryId) && (isAdmin() || isClassTeacherFor(incoming().classId));
+      allow delete: if false;
+    }
+
+    // -------------------------------------------------------------------------
+    // /staffAttendance/{recordId} and /substitutions/{subId}
+    // -------------------------------------------------------------------------
+    match /staffAttendance/{recordId} {
+      allow get: if isValidId(recordId) && (isAdmin() || (isStaff() && existing().teacherUid == request.auth.uid));
+      allow list: if isSignedIn() && (isAdmin() || (isStaff() && resource.data.teacherUid == request.auth.uid));
+      allow create, update: if isAdmin() && isValidId(recordId);
+      allow delete: if false;
+    }
+
+    match /substitutions/{subId} {
+      allow get: if isValidId(subId) && (
+        isAdmin() ||
+        (isStaff() && (existing().absentTeacherUid == request.auth.uid || existing().substituteTeacherUid == request.auth.uid))
+      );
+      allow list: if isSignedIn() && (
+        isAdmin() ||
+        (isStaff() && (resource.data.absentTeacherUid == request.auth.uid || resource.data.substituteTeacherUid == request.auth.uid))
+      );
+      allow create, update, delete: if isAdmin() && isValidId(subId);
+    }
+
+    // -------------------------------------------------------------------------
+    // /leaves/{leaveId}
+    // -------------------------------------------------------------------------
+    match /leaves/{leaveId} {
+      allow get: if isValidId(leaveId) && (isAdmin() || (isStaff() && existing().teacherUid == request.auth.uid));
+      allow list: if isSignedIn() && (isAdmin() || (isStaff() && resource.data.teacherUid == request.auth.uid));
+      allow create: if isValidId(leaveId) && (
+        isAdmin() ||
+        (isStaff() && incoming().teacherUid == request.auth.uid && incoming().status == 'pending')
+      );
+      allow update: if isAdmin() && isValidId(leaveId);
+      allow delete: if false;
+    }
+
+    // -------------------------------------------------------------------------
+    // /marks/{markId} — STRICT BLIND SUBJECT ISOLATION & BOARD LOCK
+    // -------------------------------------------------------------------------
+    match /marks/{markId} {
+      allow get: if isValidId(markId) && (
+        isAdmin() ||
+        (isStaff() && existing().teacherUid == request.auth.uid) ||
+        isClassTeacherFor(existing().classId) ||
+        (isFamily() && existing().familyUid == request.auth.uid)
+      );
+      allow list: if isSignedIn() && (
+        isAdmin() ||
+        (isStaff() && resource.data.teacherUid == request.auth.uid) ||
+        (isStaff() && resource.data.classId == userDoc().classTeacherOf) ||
+        (isFamily() && resource.data.familyUid == request.auth.uid)
+      );
+      allow create: if isValidId(markId) && isValidMarkDoc(incoming()) &&
+        incoming().markId == markId &&
+        incoming().updatedAt == request.time && (
+          isAdmin() ||
+          (isStaff() && incoming().teacherUid == request.auth.uid &&
+            incoming().isBoardResult != true &&
+            (incoming().subject in userDoc().subjects))
+        );
+      allow update: if isValidId(markId) && isValidMarkDoc(incoming()) &&
+        incoming().markId == existing().markId &&
+        incoming().examId == existing().examId &&
+        incoming().classId == existing().classId &&
+        incoming().studentId == existing().studentId &&
+        incoming().subject == existing().subject &&
+        incoming().teacherUid == existing().teacherUid &&
+        incoming().updatedAt == request.time && (
+          isAdmin() ||
+          (isStaff() && existing().teacherUid == request.auth.uid &&
+            existing().isBoardResult != true &&
+            existing().status != 'submitted')
+        );
+      allow delete: if false;
+    }
+
+    // -------------------------------------------------------------------------
+    // /reportCards/{cardId} — Immutable once published; parent signs once
+    // -------------------------------------------------------------------------
+    match /reportCards/{cardId} {
+      allow get: if isValidId(cardId) && (
+        isAdmin() ||
+        isClassTeacherFor(existing().classId) ||
+        (isFamily() && existing().familyUid == request.auth.uid && existing().published == true)
+      );
+      allow list: if isSignedIn() && (
+        isAdmin() ||
+        (isStaff() && resource.data.classId == userDoc().classTeacherOf) ||
+        (isFamily() && resource.data.familyUid == request.auth.uid && resource.data.published == true)
+      );
+      allow create: if isValidId(cardId) && (isAdmin() || isClassTeacherFor(incoming().classId));
+      allow update: if isValidId(cardId) && (
+        isAdmin() ||
+        (isFamily() && existing().familyUid == request.auth.uid &&
+          existing().published == true &&
+          existing().parentSigned == false &&
+          incoming().parentSigned == true &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['parentSigned', 'parentSignedBy', 'parentSignedAt', 'updatedAt']))
+      );
+      allow delete: if false;
+    }
+
+    // -------------------------------------------------------------------------
+    // /threads/{threadId}/messages — Participants + Read-Only Admin Audit
+    // -------------------------------------------------------------------------
+    match /threads/{threadId} {
+      allow get: if isValidId(threadId) && (
+        isAdmin() ||
+        ((isStaff() || isFamily()) && request.auth.uid in existing().participants)
+      );
+      allow list: if isSignedIn() && (
+        isAdmin() ||
+        ((isStaff() || isFamily()) && request.auth.uid in resource.data.participants)
+      );
+      allow create: if isValidId(threadId) && isValidThreadDoc(incoming()) &&
+        incoming().threadId == threadId &&
+        incoming().lastMessageAt == request.time &&
+        (isStaff() || isFamily()) &&
+        (request.auth.uid in incoming().participants) &&
+        (
+          incoming().kind == 'staff-staff' ||
+          (incoming().kind == 'family-teacher' &&
+            exists(/databases/$(database)/documents/students/$(incoming().studentId)) &&
+            get(/databases/$(database)/documents/students/$(incoming().studentId)).data.familyUid == incoming().familyUid)
+        );
+      allow update: if isValidId(threadId) &&
+        existing().readOnly == false &&
+        (isStaff() || isFamily()) &&
+        (request.auth.uid in existing().participants) &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['lastMessageAt']);
+      allow delete: if false;
+
+      match /messages/{messageId} {
+        allow get: if isValidId(threadId) && isValidId(messageId) && (
+          isAdmin() ||
+          ((isStaff() || isFamily()) && request.auth.uid in get(/databases/$(database)/documents/threads/$(threadId)).data.participants)
+        );
+        allow list: if isValidId(threadId) && (
+          isAdmin() ||
+          ((isStaff() || isFamily()) && request.auth.uid in get(/databases/$(database)/documents/threads/$(threadId)).data.participants)
+        );
+        allow create: if isValidId(threadId) && isValidId(messageId) && isValidMessageDoc(incoming()) &&
+          incoming().messageId == messageId &&
+          incoming().senderUid == request.auth.uid &&
+          incoming().sentAt == request.time &&
+          get(/databases/$(database)/documents/threads/$(threadId)).data.readOnly == false &&
+          (
+            (isStaff() && incoming().senderRole == 'staff') ||
+            (isFamily() && incoming().senderRole == 'family')
+          ) &&
+          (request.auth.uid in get(/databases/$(database)/documents/threads/$(threadId)).data.participants);
+        allow update: if false;
+        allow delete: if false;
+      }
+    }
+
+    // -------------------------------------------------------------------------
+    // /notices/{noticeId} and /auditLog/{logId}
+    // -------------------------------------------------------------------------
+    match /notices/{noticeId} {
+      allow get, list: if isSignedIn() && (isAdmin() || isStaff() || isFamily());
+      allow create, update: if isAdmin() && isValidId(noticeId);
+      allow delete: if false;
+    }
+
+    match /auditLog/{logId} {
+      allow get, list: if isAdmin();
+      allow create: if isValidId(logId) && isSignedIn() && incoming().actorUid == request.auth.uid && incoming().timestamp == request.time;
+      allow update, delete: if false;
+    }
+  }
+}

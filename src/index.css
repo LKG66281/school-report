@@ -1,0 +1,154 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+:root {
+  --ink: #17264D;
+  --ink-muted: #52607D;
+  --sidebar: #17264D;
+  --sidebar-muted: #B6C2DC;
+  --page: #F4F6F9;
+  --surface: #FFFFFF;
+  --surface-subtle: #EEF1F6;
+  --border: #D9DFE8;
+  --school-color: #8E2C3B;
+  --school-color-fg: #FFFFFF;
+  --present: #1E7F5C;
+  --present-bg: #E7F4EE;
+  --absent: #B3261E;
+  --absent-bg: #FBECEB;
+  --late: #8F5F00;
+  --late-bg: #FBF3E0;
+  --holiday: #8B95A7;
+  --holiday-bg: #ECEFF4;
+  --font-serif: 'Source Serif 4', Georgia, serif;
+  --font-sans: 'Source Sans 3', system-ui, -apple-system, sans-serif;
+}
+
+.dark {
+  --ink: #E6EAF5;
+  --ink-muted: #9BA7C0;
+  --sidebar: #0F1830;
+  --sidebar-muted: #8FA0C0;
+  --page: #131A2B;
+  --surface: #1B2438;
+  --surface-subtle: #232E47;
+  --border: #2C3854;
+  --school-color: #E0909C;
+  --school-color-fg: #131A2B;
+  --present: #5FCB9F;
+  --present-bg: #17352B;
+  --absent: #F28B82;
+  --absent-bg: #3A1F21;
+  --late: #E8B84A;
+  --late-bg: #382E18;
+  --holiday: #7E8AA0;
+  --holiday-bg: #252E42;
+}
+
+@layer base {
+  html, body {
+    font-family: var(--font-sans);
+    font-size: 15px;
+    background-color: var(--page);
+    color: var(--ink);
+  }
+
+  .font-serif-school {
+    font-family: var(--font-serif);
+  }
+
+  .tabular-nums {
+    font-variant-numeric: tabular-nums;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--school-color);
+    outline-offset: 2px;
+  }
+}
+
+.panel {
+  background-color: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+
+.btn-primary {
+  background-color: var(--school-color);
+  color: var(--school-color-fg);
+  border-radius: 6px;
+  min-height: 40px;
+  font-weight: 600;
+  transition: opacity 150ms ease;
+}
+.btn-primary:hover:not(:disabled) {
+  opacity: 0.9;
+}
+.btn-primary:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.btn-secondary {
+  background-color: var(--surface);
+  color: var(--ink);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  min-height: 40px;
+  font-weight: 600;
+  transition: background-color 150ms ease;
+}
+.btn-secondary:hover:not(:disabled) {
+  background-color: var(--surface-subtle);
+}
+
+.input-field {
+  background-color: var(--surface);
+  color: var(--ink);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  min-height: 40px;
+  font-size: 14px;
+}
+.input-field::placeholder {
+  color: var(--ink-muted);
+}
+
+/* Printable A4 paper report card — always looks like crisp white paper even in dark theme */
+.paper-card {
+  background-color: #FFFFFF !important;
+  color: #17264D !important;
+  border: 1px solid #C8D0DC !important;
+  border-radius: 4px;
+}
+.paper-card * {
+  border-color: #D4DBE6;
+}
+
+.pb-safe {
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+@media print {
+  .no-print {
+    display: none !important;
+  }
+  body, html {
+    background: #FFFFFF !important;
+    color: #17264D !important;
+  }
+  .paper-card {
+    border: none !important;
+    box-shadow: none !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    margin: 0 !important;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+  }
+}

@@ -1,0 +1,6 @@
+{
+  "name": "CampusOS",
+  "description": "All-in-one School Management, Digital Report Card, Attendance, and Audited Messaging platform with role-based access control.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
